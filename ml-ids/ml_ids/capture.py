@@ -1,0 +1,63 @@
+"""Live packet capture with scapy.
+
+On Windows this needs:
+  - Npcap installed (https://npcap.com), and
+  - the terminal run as Administrator.
+
+Only header fields are read. Payloads are ignored (they are usually
+encrypted anyway, and the detector does not need them).
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import queue
+
+from ml_ids.flows import PacketRecord
+
+
+def is_admin() -> bool:
+    try:
+        return os.geteuid() == 0                          # Linux / macOS
+    except AttributeError:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())  # Windows
+
+
+def to_record(pkt) -> PacketRecord | None:
+    """Turn a scapy packet into a PacketRecord. Returns None for non-TCP/UDP."""
+    from scapy.layers.inet import IP, TCP, UDP
+    from scapy.layers.inet6 import IPv6
+
+    ip = pkt.getlayer(IP) or pkt.getlayer(IPv6)
+    if ip is None:
+        return None
+    if pkt.haslayer(TCP):
+        l4, proto, flags = pkt[TCP], "TCP", int(pkt[TCP].flags)
+    elif pkt.haslayer(UDP):
+        l4, proto, flags = pkt[UDP], "UDP", 0
+    else:
+        return None
+    return PacketRecord(
+        ts=float(pkt.time), src=ip.src, dst=ip.dst,
+        sport=int(l4.sport), dport=int(l4.dport),
+        proto=proto, length=len(pkt), flags=flags,
+    )
+
+
+def start_capture(out: "queue.Queue[PacketRecord]", iface: str | None = None):
+    """Start sniffing in a background thread. Records are put on `out`.
+
+    Returns the AsyncSniffer so the caller can .stop() it.
+    """
+    from scapy.all import AsyncSniffer
+
+    def handle(pkt):
+        rec = to_record(pkt)
+        if rec is not None:
+            out.put(rec)
+
+    # No BPF filter: it needs libpcap, and to_record() already drops non-TCP/UDP.
+    sniffer = AsyncSniffer(iface=iface, prn=handle, store=False)
+    sniffer.start()
+    return sniffer
