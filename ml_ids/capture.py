@@ -67,7 +67,16 @@ def start_capture(out: "queue.Queue[PacketRecord]", iface: str | None = None):
 
     Returns the AsyncSniffer so the caller can .stop() it.
     """
+    import sys
+
     from scapy.all import AsyncSniffer
+
+    # On macOS, scapy's BPF socket processes a buffered burst of packets
+    # recursively. A full-speed nmap scan (~2,000 packets in 0.06 s) exceeded
+    # Python's default recursion limit of 1,000 and killed the capture thread.
+    # Python 3.12+ keeps Python-to-Python calls off the C stack, so a higher
+    # limit is safe.
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 100_000))
 
     def handle(pkt):
         rec = to_record(pkt)

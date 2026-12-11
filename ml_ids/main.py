@@ -78,8 +78,8 @@ def main() -> None:
                     emit(finished)
             except queue.Empty:
                 if not sniffer.running:
-                    sys.exit(f"Capture stopped: {sniffer.exception or 'unknown error'} "
-                             "(is Npcap installed?)")
+                    hint = " (is Npcap installed?)" if sys.platform == "win32" else ""
+                    sys.exit(f"Capture stopped: {sniffer.exception or 'unknown error'}{hint}")
             for flow in table.expire(time.time()):
                 emit(flow)
     except KeyboardInterrupt:
