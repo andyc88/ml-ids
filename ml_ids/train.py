@@ -7,7 +7,7 @@ Run from the repo root:
 Steps:
   1. Load only the feature columns + Label from every CSV in --data.
   2. Clean: strip column-name spaces, drop inf/NaN, negative values, duplicates.
-  3. Label: 0 = BENIGN, 1 = any attack.
+  3. Label: 0 = BENIGN, 1 = any attack. Features: MODEL_FEATURES (no flag counts).
   4. 80/20 stratified train/test split.
   5. Fit a Random Forest.
   6. Print precision/recall, confusion matrix, recall per attack type,
@@ -31,7 +31,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report, confusion_matrix
 from sklearn.model_selection import train_test_split
 
-from ml_ids.features import FEATURES
+from ml_ids.features import FEATURES, MODEL_FEATURES
 
 LABEL = "Label"
 
@@ -63,13 +63,13 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df.replace([np.inf, -np.inf], np.nan).dropna()
     df = df[(df[FEATURES] >= 0).all(axis=1)]   # negative durations/rates are known dataset bugs
     df = df.drop_duplicates()
-    df[LABEL] = df[LABEL].str.strip()
+    df[LABEL] = df[LABEL].str.strip().str.replace("�", "-")  # fix garbled "Web Attack ? XSS"
     print(f"Cleaning: {before:,} -> {len(df):,} rows "
           f"({before - len(df):,} removed: inf/NaN, negative, duplicate)")
     return df
 
 
-def report(y_test, y_pred, attack_types, model) -> None:
+def report(y_test, y_pred, attack_types, model, features) -> None:
     print("\n=== Test set results (20% held out) ===")
     print(classification_report(y_test, y_pred, target_names=["benign", "attack"], digits=4))
 
@@ -87,7 +87,7 @@ def report(y_test, y_pred, attack_types, model) -> None:
         print(f"  {name:<32} {row['mean']:>8.2%}   ({int(row['size']):,} flows)")
 
     print("\nFeature importances (what the model relied on):")
-    for name, imp in sorted(zip(FEATURES, model.feature_importances_), key=lambda x: -x[1]):
+    for name, imp in sorted(zip(features, model.feature_importances_), key=lambda x: -x[1]):
         print(f"  {name:<30} {imp:.4f}  {'#' * int(imp * 100)}")
 
 
@@ -97,7 +97,10 @@ def main() -> None:
     parser.add_argument("--sample", type=float, default=1.0, help="fraction of rows to use (0-1]")
     parser.add_argument("--trees", type=int, default=100, help="number of trees")
     parser.add_argument("--out", default="models/model.joblib")
+    parser.add_argument("--keep-flags", action="store_true",
+                        help="also train on the TCP flag counts (broken in CICIDS2017; for comparison)")
     args = parser.parse_args()
+    features = FEATURES if args.keep_flags else MODEL_FEATURES
 
     print("Loading CSVs:")
     df = clean(load(args.data))
@@ -105,7 +108,8 @@ def main() -> None:
         df = df.sample(frac=args.sample, random_state=42)
         print(f"Sampled {args.sample:.0%}: {len(df):,} rows")
 
-    X = df[FEATURES]
+    X = df[features]
+    print(f"Training on {len(features)} features{' (flags included)' if args.keep_flags else ' (flag counts excluded)'}")
     y = (df[LABEL] != "BENIGN").astype(int)
     print(f"Benign: {(y == 0).sum():,}   Attack: {(y == 1).sum():,}")
 
@@ -121,13 +125,13 @@ def main() -> None:
     y_pred = model.predict(X_test)
     buf = io.StringIO()
     with redirect_stdout(buf):
-        report(y_test, y_pred, types_test.values, model)
+        report(y_test, y_pred, types_test.values, model, features)
     print(buf.getvalue())
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    joblib.dump({"model": model, "features": FEATURES}, args.out)
+    joblib.dump({"model": model, "features": features}, args.out)
     os.makedirs("logs", exist_ok=True)
-    with open("logs/train_report.txt", "w") as f:
+    with open("logs/train_report.txt", "w", encoding="utf-8") as f:
         f.write(buf.getvalue())
     print(f"Saved model to {args.out} and report to logs/train_report.txt")
 

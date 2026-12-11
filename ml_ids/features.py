@@ -37,6 +37,14 @@ FEATURES = [
 ]
 
 
+# The model is trained WITHOUT the TCP flag counts. In CICIDS2017 they are wrong:
+# every PortScan row (a SYN scan) has SYN Flag Count = 0 and PSH Flag Count = 1.
+# Our flow builder counts flags correctly, so a live scan (SYN=1, RST=1) looked
+# unlike any training attack and scored ~4%. Without the flag columns: ~97%.
+# See tools/diagnose_scan.py. Train with --keep-flags to reproduce the problem.
+MODEL_FEATURES = [f for f in FEATURES if not f.endswith("Flag Count")]
+
+
 def extract(flow) -> dict[str, float]:
     dur_s = flow.duration
     rate_base = dur_s if dur_s > 0 else 1e-6  # avoid divide-by-zero on 1-packet flows
