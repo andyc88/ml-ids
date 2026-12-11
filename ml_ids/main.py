@@ -8,6 +8,8 @@ Options:
     --threshold 0.9   alert only when >= 90% of trees vote "attack"
     --show-all        also print every benign flow (default: alerts only)
     --no-detect       just print flows, no model (Phase 2 behaviour)
+    --scan-ports 20   scan rule: alert when one source probes >= 20 ports ...
+    --scan-window 10  ... within 10 seconds
 """
 
 from __future__ import annotations
@@ -29,6 +31,10 @@ def main() -> None:
     parser.add_argument("--threshold", type=float, default=0.8,
                         help="alert when P(attack) >= this (0-1)")
     parser.add_argument("--model", default="models/model.joblib")
+    parser.add_argument("--scan-ports", type=int, default=20,
+                        help="scan rule: distinct ports from one source that trigger a SCAN alert")
+    parser.add_argument("--scan-window", type=float, default=10.0,
+                        help="scan rule: time window in seconds")
     parser.add_argument("--show-all", action="store_true", help="print benign flows too")
     parser.add_argument("--no-detect", action="store_true", help="print flows only, no model")
     args = parser.parse_args()
@@ -39,7 +45,8 @@ def main() -> None:
     detector = None
     if not args.no_detect:
         from ml_ids.detector import Detector
-        detector = Detector(args.model, threshold=args.threshold)
+        detector = Detector(args.model, threshold=args.threshold,
+                            scan_ports=args.scan_ports, scan_window=args.scan_window)
 
     packets: queue.Queue = queue.Queue()
     table = FlowTable(idle_timeout=args.idle)
@@ -51,6 +58,9 @@ def main() -> None:
             print(flow.summary())
             return
         alert = detector.check(flow)
+        scan = detector.check_scan(flow)
+        if scan:
+            print(scan.line())
         if alert:
             print(alert.line())
         elif args.show_all:

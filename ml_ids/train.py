@@ -97,6 +97,8 @@ def main() -> None:
     parser.add_argument("--sample", type=float, default=1.0, help="fraction of rows to use (0-1]")
     parser.add_argument("--trees", type=int, default=100, help="number of trees")
     parser.add_argument("--out", default="models/model.joblib")
+    parser.add_argument("--balanced", action="store_true",
+                        help="weight classes by rarity so rare attacks (e.g. PortScan) count more")
     parser.add_argument("--keep-flags", action="store_true",
                         help="also train on the TCP flag counts (broken in CICIDS2017; for comparison)")
     args = parser.parse_args()
@@ -118,7 +120,10 @@ def main() -> None:
 
     print(f"\nTraining {args.trees} trees on {len(X_train):,} flows...")
     start = time.time()
-    model = RandomForestClassifier(n_estimators=args.trees, n_jobs=-1, random_state=42)
+    model = RandomForestClassifier(n_estimators=args.trees, n_jobs=-1, random_state=42,
+                                   class_weight="balanced_subsample" if args.balanced else None)
+    if args.balanced:
+        print("Class weights: balanced (attacks weighted up to match benign)")
     model.fit(X_train, y_train)
     print(f"Trained in {time.time() - start:.1f} s")
 
