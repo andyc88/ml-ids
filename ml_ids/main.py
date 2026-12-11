@@ -1,10 +1,13 @@
-"""Entry point: capture -> flows -> (detect) -> output.
+"""Entry point: capture -> flows -> detector -> alerts.
 
-Phase 2 (now): prints each finished flow.
-Phase 5 (later): passes each flow's features to the detector and raises alerts.
+Run from the repo root with admin rights:
+    Windows (Administrator terminal):  python -m ml_ids.main
+    macOS:                             sudo .venv/bin/python -m ml_ids.main
 
-Run from the repo root, in a terminal opened as Administrator:
-    python -m ml_ids.main
+Options:
+    --threshold 0.9   alert only when >= 90% of trees vote "attack"
+    --show-all        also print every benign flow (default: alerts only)
+    --no-detect       just print flows, no model (Phase 2 behaviour)
 """
 
 from __future__ import annotations
@@ -20,13 +23,23 @@ from ml_ids.process_map import ProcessMap
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Live network flow monitor")
+    parser = argparse.ArgumentParser(description="Live ML network intrusion detector")
     parser.add_argument("--iface", help="network interface (default: scapy's default)")
     parser.add_argument("--idle", type=float, default=60.0, help="idle timeout in seconds")
+    parser.add_argument("--threshold", type=float, default=0.8,
+                        help="alert when P(attack) >= this (0-1)")
+    parser.add_argument("--model", default="models/model.joblib")
+    parser.add_argument("--show-all", action="store_true", help="print benign flows too")
+    parser.add_argument("--no-detect", action="store_true", help="print flows only, no model")
     args = parser.parse_args()
 
     if not is_admin():
-        sys.exit("Run this terminal as Administrator (packet capture needs it).")
+        sys.exit("Run with admin rights (Administrator terminal on Windows, sudo on macOS).")
+
+    detector = None
+    if not args.no_detect:
+        from ml_ids.detector import Detector
+        detector = Detector(args.model, threshold=args.threshold)
 
     packets: queue.Queue = queue.Queue()
     table = FlowTable(idle_timeout=args.idle)
@@ -34,11 +47,18 @@ def main() -> None:
 
     def emit(flow) -> None:
         flow.process = procs.label(flow)
-        print(flow.summary())
-        # Phase 5: features.extract(flow) -> detector.score(...) -> alerts
+        if detector is None:
+            print(flow.summary())
+            return
+        alert = detector.check(flow)
+        if alert:
+            print(alert.line())
+        elif args.show_all:
+            print("ok   " + flow.summary())
 
     sniffer = start_capture(packets, iface=args.iface)
-    print("Capturing... Ctrl+C to stop.")
+    mode = f"detecting, threshold {args.threshold:.0%}" if detector else "flows only"
+    print(f"Capturing ({mode})... Ctrl+C to stop.")
     try:
         while True:
             try:
@@ -61,6 +81,9 @@ def main() -> None:
             pass  # already stopped, or capture failed (reported above)
         for flow in table.flush():
             emit(flow)
+        if detector:
+            print("\n" + detector.summary())
+            print(f"Alerts saved to {detector.log_path}")
 
 
 if __name__ == "__main__":

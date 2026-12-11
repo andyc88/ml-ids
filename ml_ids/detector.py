@@ -1,3 +1,12 @@
+"""Score live flows with the trained model and raise alerts.
+
+The model was trained once, offline, by train.py and saved to
+models/model.joblib. This module loads it and, for each finished flow:
+  1. turns the flow into the same feature row used in training,
+  2. asks the Random Forest for P(attack) = share of trees voting "attack",
+  3. raises an alert if that probability is at or above the threshold.
+"""
+
 from __future__ import annotations
 
 import os
@@ -34,6 +43,8 @@ class Detector:
             raise SystemExit(f"No model at {model_path}. Run: python -m ml_ids.train")
         bundle = joblib.load(model_path)
         self.model = bundle["model"]
+        # Scoring one flow at a time: threads cost more than they save, so use one.
+        self.model.n_jobs = 1
         self.features = bundle["features"]   # column order the model was trained on
         self.threshold = threshold
         self.log_path = log_path
