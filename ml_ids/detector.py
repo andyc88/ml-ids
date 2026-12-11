@@ -50,6 +50,7 @@ class Detector:
         self.log_path = log_path
         self.flows_scored = 0
         self.alerts = 0
+        self.last_probability = 0.0
         self.started = time.time()
 
     def score(self, flow) -> float:
@@ -61,6 +62,7 @@ class Detector:
         """Score a flow; log and return an Alert if it crosses the threshold."""
         self.flows_scored += 1
         p = self.score(flow)
+        self.last_probability = p
         if p < self.threshold:
             return None
         self.alerts += 1

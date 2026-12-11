@@ -42,7 +42,24 @@ def to_record(pkt) -> PacketRecord | None:
         ts=float(pkt.time), src=ip.src, dst=ip.dst,
         sport=int(l4.sport), dport=int(l4.dport),
         proto=proto, length=len(pkt), flags=flags,
+        payload=payload_bytes(ip, l4, proto),
     )
+
+
+def payload_bytes(ip, l4, proto: str) -> int:
+    """Data bytes after the TCP/UDP header, which is what CICIDS2017 counts.
+
+    Computed from the header length fields rather than len(l4.payload), because
+    Ethernet pads tiny frames (like an empty SYN) up to 60 bytes and scapy would
+    count that padding as data.
+    """
+    try:
+        if proto == "UDP":
+            return max(int(l4.len) - 8, 0)
+        ip_data = int(ip.len) - int(ip.ihl) * 4 if ip.version == 4 else int(ip.plen)
+        return max(ip_data - int(l4.dataofs) * 4, 0)
+    except (TypeError, AttributeError):
+        return len(l4.payload)
 
 
 def start_capture(out: "queue.Queue[PacketRecord]", iface: str | None = None):

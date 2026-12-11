@@ -54,7 +54,7 @@ def main() -> None:
         if alert:
             print(alert.line())
         elif args.show_all:
-            print("ok   " + flow.summary())
+            print(f"ok {detector.last_probability:4.0%}  " + flow.summary())
 
     sniffer = start_capture(packets, iface=args.iface)
     mode = f"detecting, threshold {args.threshold:.0%}" if detector else "flows only"
@@ -79,8 +79,14 @@ def main() -> None:
             sniffer.stop()
         except Exception:
             pass  # already stopped, or capture failed (reported above)
-        for flow in table.flush():
-            emit(flow)
+        remaining = table.flush()
+        if remaining:
+            print(f"\nScoring {len(remaining)} open flows... (Ctrl+C again to skip)")
+            try:
+                for flow in remaining:
+                    emit(flow)
+            except KeyboardInterrupt:
+                print("Skipped.")
         if detector:
             print("\n" + detector.summary())
             print(f"Alerts saved to {detector.log_path}")

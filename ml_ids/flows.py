@@ -33,8 +33,9 @@ class PacketRecord:
     sport: int
     dport: int
     proto: str         # "TCP" or "UDP"
-    length: int        # bytes on the wire
+    length: int        # bytes on the wire (headers included)
     flags: int = 0     # TCP flag bits, 0 for UDP
+    payload: int = 0   # bytes of data after the TCP/UDP header (what CICIDS2017 counts)
 
 
 def flow_key(p: PacketRecord) -> tuple:
@@ -54,8 +55,10 @@ class Flow:
     last: float
     fwd_pkts: int = 0
     bwd_pkts: int = 0
-    fwd_bytes: int = 0
+    fwd_bytes: int = 0      # wire bytes, for display
     bwd_bytes: int = 0
+    fwd_payload: int = 0    # payload bytes, for the model
+    bwd_payload: int = 0
     syn: int = 0
     fin: int = 0
     rst: int = 0
@@ -64,7 +67,7 @@ class Flow:
     fwd_fin: bool = False
     bwd_fin: bool = False
     process: str = "?"  # filled in by process_map
-    fwd_lengths: list = field(default_factory=list)
+    fwd_lengths: list = field(default_factory=list)  # payload size of each packet
     bwd_lengths: list = field(default_factory=list)
 
     @property
@@ -84,11 +87,13 @@ class Flow:
         if forward:
             self.fwd_pkts += 1
             self.fwd_bytes += p.length
-            self.fwd_lengths.append(p.length)
+            self.fwd_payload += p.payload
+            self.fwd_lengths.append(p.payload)
         else:
             self.bwd_pkts += 1
             self.bwd_bytes += p.length
-            self.bwd_lengths.append(p.length)
+            self.bwd_payload += p.payload
+            self.bwd_lengths.append(p.payload)
         self.last = max(self.last, p.ts)
 
         f = p.flags
